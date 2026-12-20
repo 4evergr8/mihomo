@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/metacubex/mihomo/common/callback"
@@ -12,6 +13,7 @@ import (
 	"github.com/metacubex/mihomo/common/utils"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
+	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
 type URLTestOption struct {
@@ -27,6 +29,7 @@ type URLTest struct {
 	disableUDP     bool
 	fastNode       C.Proxy
 	fastSingle     *singledo.Single[C.Proxy]
+	switchGen      atomic.Uint64
 }
 
 func (u *URLTest) Now() string {
@@ -137,7 +140,12 @@ func (u *URLTest) fast(touch bool) C.Proxy {
 		}
 		// tolerance
 		if u.fastNode == nil || fastNotExist || !u.fastNode.AliveForTestUrl(u.testUrl) || u.fastNode.LastDelayForTestUrl(u.testUrl) > fast.LastDelayForTestUrl(u.testUrl)+u.tolerance {
+			old := u.fastNode
 			u.fastNode = fast
+			if old != nil && old.Name() != fast.Name() {
+				gen := u.switchGen.Add(1)
+				go u.closeStaleConnections(fast.Name(), gen)
+			}
 		}
 		return u.fastNode, nil
 	})
@@ -146,6 +154,28 @@ func (u *URLTest) fast(touch bool) C.Proxy {
 	}
 
 	return elm
+}
+
+func (u *URLTest) closeStaleConnections(now string, gen uint64) {
+	statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
+		if u.switchGen.Load() != gen {
+			return false
+		}
+		chain := c.Info().Chain
+		inGroup, onNode := false, false
+		for _, name := range chain {
+			if name == u.Name() {
+				inGroup = true
+			}
+			if name == now {
+				onNode = true
+			}
+		}
+		if inGroup && !onNode {
+			_ = c.Close()
+		}
+		return true
+	})
 }
 
 // SupportUDP implements C.ProxyAdapter
