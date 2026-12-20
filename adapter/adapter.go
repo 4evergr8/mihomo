@@ -16,6 +16,7 @@ import (
 	"github.com/metacubex/mihomo/component/ca"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/tunnel/statistic"
 
 	"github.com/metacubex/http"
 )
@@ -50,6 +51,18 @@ func (p *Proxy) AliveForTestUrl(url string) bool {
 	}
 
 	return p.alive.Load()
+}
+
+// closeDeadConnections closes tracked connections whose exit proxy is this dead node.
+func (p *Proxy) closeDeadConnections() {
+	name := p.Name()
+	statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
+		chain := c.Info().Chain
+		if len(chain) >= 2 && chain[0] == name {
+			_ = c.Close()
+		}
+		return true
+	})
 }
 
 // DialContext implements C.ProxyAdapter
@@ -197,6 +210,9 @@ func (p *Proxy) URLTest(ctx context.Context, url string, expectedStatus utils.In
 			state.history.Pop()
 		}
 
+		if !alive {
+			p.closeDeadConnections()
+		}
 	}()
 
 	unifiedDelay := UnifiedDelay.Load()
