@@ -13,6 +13,7 @@ import (
 	"github.com/metacubex/mihomo/common/utils"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
+	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
@@ -143,6 +144,7 @@ func (u *URLTest) fast(touch bool) C.Proxy {
 			old := u.fastNode
 			u.fastNode = fast
 			if old != nil && old.Name() != fast.Name() {
+				log.Warnln("[URLTest](%s) switch from %s to %s, closing stale connections", u.Name(), old.Name(), fast.Name())
 				gen := u.switchGen.Add(1)
 				go u.closeStaleConnections(fast.Name(), gen)
 			}
